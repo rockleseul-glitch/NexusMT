@@ -1,4 +1,4 @@
-const V = 'mt-v47', FICHIERS = ['./', 'index.html', 'manifest.webmanifest', 'nexusmt-icon-192-1.png', 'nexusmt-icon-512-1.png', 'nexusmt-icon-maskable-512-1.png', 'nexusmt-apple-180.png'];
+const V = 'mt-v51', FICHIERS = ['./', 'index.html', 'manifest.webmanifest', 'nexusmt-icon-192-1.png', 'nexusmt-icon-512-1.png', 'nexusmt-icon-maskable-512-1.png', 'nexusmt-apple-180.png'];
 const RACINE = new URL('./', self.location).pathname;
 // Une page n'est mise en cache que si c'est bien l'application, complète (ni portail Wi-Fi, ni page d'erreur, ni téléchargement coupé).
 const estApp = (t) => t.includes('name="mt-version"') && t.includes('<!--mt-fin-->'); // « mt-fin » : dernière ligne de la page
@@ -22,17 +22,23 @@ self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => P
 const perimees = new Set(); // pages affichées avec l'ancienne version pendant que la nouvelle arrivait
 async function actualiser(id) {
   try {
-    const t = await telecharger('no-cache'); if (!t) return;
+    const t = await telecharger('no-cache'); if (!t) return null;
+    const version = /name="mt-version" content="([^"]+)"/.exec(t)?.[1] || null;
     const c = await caches.open(V), ancien = await c.match('index.html');
-    if (ancien && (await ancien.text()) === t) return;
+    if (ancien && (await ancien.text()) === t) return version;
     await ranger(c, t);
     perimees.add(id);
     (await self.clients.matchAll({ type: 'window' })).forEach((x) => x.postMessage('nouvelle-version'));
-  } catch {} // hors connexion : la version en cache reste utilisée
+    return version;
+  } catch { return null; } // hors connexion : la version en cache reste utilisée
 }
 
 // La page demande, une fois prête, si elle a été servie avec une version dépassée.
-self.addEventListener('message', (e) => { if (e.data === 'version ?' && perimees.has(e.source?.id)) e.source.postMessage('nouvelle-version'); });
+self.addEventListener('message', (e) => {
+  if (e.data === 'version ?' && perimees.has(e.source?.id)) e.source.postMessage('nouvelle-version');
+  // Bouton « Vérifier maintenant » : télécharge la page publiée et répond avec son numéro de version.
+  if (e.data === 'verifier') e.waitUntil(actualiser(e.source.id).then((v) => e.source.postMessage({ verif: v })));
+});
 
 self.addEventListener('fetch', (e) => {
   const q = e.request, u = new URL(q.url);
